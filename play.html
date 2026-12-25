@@ -4,166 +4,28 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Golf Brawl club</title>
-<style>
-*{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-:root{--me:#2e6fe4}
-html,body{margin:0;height:100%;overscroll-behavior:none}
-body{background:#0f2b3d;color:#fff;font-family:system-ui,sans-serif}
-main{height:100dvh;padding:16px;padding-bottom:max(16px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px}
-[hidden]{display:none!important}
-#join{justify-content:center}
-h1{margin:0;font-size:36px}
-p{margin:0;line-height:1.45;font-size:17px}
-input{-webkit-user-select:text;user-select:text;font-size:22px;padding:14px;border-radius:12px;border:0;width:100%}
-button{font:inherit;font-weight:700;border:0;border-radius:14px;padding:16px;color:#fff;background:#2e6fe4;font-size:20px}
-#msg{min-height:52px;font-size:20px;font-weight:600}
-#aim{flex:1;min-height:130px;background:#ffffff18;border-radius:18px;touch-action:none;display:flex;align-items:center;justify-content:center;position:relative}
-#aim span{position:absolute;top:12px;opacity:.8}
-#arrow{width:130px;height:130px}
-#hit{flex:1.4;min-height:180px;touch-action:none;font-size:28px;background:var(--me)}
-#hit.on{filter:brightness(1.35)}
-#mode{background:#ffffff22;font-size:16px;padding:12px}
-#info{font-size:13px;opacity:.75;min-height:18px;font-variant-numeric:tabular-nums}
-</style>
+<link rel="stylesheet" href="phone.css">
 </head>
 <body>
 <main id="join">
   <h1>Golf Brawl</h1>
   <p>Hold your phone tight, make short swings, and clear some space around you.</p>
-  <input id="name" maxlength="12" placeholder="Your name" autocomplete="off">
+  <input id="name" maxlength="12" placeholder="Your name" autocomplete="off" aria-label="Your name">
   <button id="go">Join the game</button>
   <p id="err" role="status"></p>
 </main>
 <main id="play" hidden>
   <div id="msg" role="status">Connecting…</div>
-  <div id="aim"><span>Drag to aim</span>
-    <svg id="arrow" viewBox="-50 -50 100 100"><path d="M-40-7H10V-26L44 0 10 26V7H-40Z" fill="#fff"/></svg>
+  <button id="next" hidden></button>
+  <div id="turn" hidden>
+    <div id="aim">Drag left or right to aim</div>
+    <button id="club"></button>
+    <button id="hit"></button>
+    <button id="mode"></button>
   </div>
-  <button id="hit">Hold and swing</button>
-  <button id="mode">Swipe instead</button>
   <div id="info"></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous"></script>
-<script>
-const $ = id => document.getElementById(id);
-const room = (new URLSearchParams(location.search).get('r') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-const MIN = 150, FULL = 800;            // swing speed in degrees per second: softest hit, full power
-let conn, aim = 0, swipe = false, holding = false, samples = 0, ms = null, audio, joined = false;
-const msg = t => $('msg').textContent = t;
-const send = m => { if (conn && conn.open) { conn.send(m); return true; } msg('Not connected. Refresh this page to rejoin.'); return false; };
-
-/* ---------- joining ---------- */
-if (!room) { $('go').disabled = true; $('err').textContent = 'Scan the QR code on the TV to join.'; }
-$('go').onclick = async () => {
-  $('go').disabled = true;
-  const Audio = window.AudioContext || window.webkitAudioContext;
-  if (Audio) { audio = new Audio(); audio.resume(); }
-  // iPhones only allow this request directly from a tap, so it comes before connecting.
-  let allowed = 'DeviceMotionEvent' in window;
-  try { if (allowed && DeviceMotionEvent.requestPermission) allowed = await DeviceMotionEvent.requestPermission() === 'granted'; }
-  catch { allowed = false; }
-  $('join').hidden = true; $('play').hidden = false;
-  if (allowed) addEventListener('devicemotion', motion);
-  setTimeout(() => { if (!samples && !swipe) setSwipe(true); }, 1500);
-  setSwipe(!allowed);
-  keepAwake(); connect();
-};
-function connect() {
-  if (!window.Peer) return msg('Could not load. Check your internet and refresh.');
-  const peer = new Peer();
-  const late = setTimeout(() => { if (!joined) msg('Can’t reach the TV. This Wi-Fi may block it: put the laptop and phone on one hotspot, then refresh.'); }, 15000);
-  peer.on('open', () => {
-    conn = peer.connect('golfbrawl-' + room, {reliable: true});
-    conn.on('open', () => {
-      joined = true; clearTimeout(late);
-      conn.send({t: 'name', name: $('name').value.trim() || 'Player'});
-      msg('Connected! Aim, then swing.');
-      setInterval(() => { if (conn.open) conn.send({t: 'ping', at: performance.now()}); }, 2000);
-    });
-    conn.on('data', m => {
-      if (m.t === 'hi') document.documentElement.style.setProperty('--me', m.color);
-      if (m.t === 'pong') { ms = Math.round(performance.now() - m.at); info(); }
-      if (m.t === 'wait') msg('Wait for your ball to stop.');
-      if (m.t === 'in') msg(`In the hole! Strokes: ${m.strokes}`);
-      if (m.t === 'tee') msg('Back on the tee. Go again!');
-      if (m.t === 'full') msg('The game is full.');
-    });
-    conn.on('close', () => msg('Disconnected. Refresh this page to rejoin.'));
-  });
-  peer.on('error', e => msg(e.type === 'peer-unavailable' ? 'Game not found. Scan the code on the TV again.' : 'Connection problem: ' + e.type));
-}
-async function keepAwake() { try { await navigator.wakeLock.request('screen'); } catch {} }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && joined) keepAwake(); });
-
-/* ---------- aiming ---------- */
-let from = null, sentAim = 0;
-$('aim').onpointerdown = e => { $('aim').setPointerCapture(e.pointerId); from = {x: e.clientX, a: aim}; };
-$('aim').onpointermove = e => {
-  if (!from) return;
-  aim = from.a + (e.clientX - from.x) * 0.012;
-  aim = Math.atan2(Math.sin(aim), Math.cos(aim));
-  $('arrow').style.transform = `rotate(${aim}rad)`;
-  if (performance.now() - sentAim > 40) { sentAim = performance.now(); send({t: 'aim', a: aim}); }
-};
-$('aim').onpointerup = $('aim').onpointercancel = () => { if (from) { from = null; send({t: 'aim', a: aim}); } };
-
-/* ---------- swinging ---------- */
-let peak, back, fwd, start;
-function setSwipe(on) {
-  swipe = on; holding = false; $('hit').classList.remove('on');
-  $('hit').textContent = on ? 'Swipe up fast here' : 'Hold and swing';
-  $('mode').textContent = on ? 'Use motion instead' : 'Swipe instead';
-}
-$('mode').onclick = () => setSwipe(!swipe);
-$('hit').oncontextmenu = e => e.preventDefault();
-$('hit').onpointerdown = e => {
-  $('hit').setPointerCapture(e.pointerId); $('hit').classList.add('on');
-  holding = true; peak = 0; back = null; fwd = 0; start = {y: e.clientY, at: performance.now()};
-  if (!swipe) msg('Swing!');
-};
-$('hit').onpointerup = e => {
-  $('hit').classList.remove('on');
-  if (!holding) return;
-  holding = false;
-  if (swipe) {
-    const up = start.y - e.clientY, speed = up / Math.max(16, performance.now() - start.at);
-    if (up < 25) return msg('Swipe up, like flicking the ball.');
-    shoot(Math.min(1, Math.max(.08, speed / 2.5)), 0);
-  } else if (peak >= MIN) hit(peak);
-  else msg('Too soft. Hold the button and swing.');
-};
-$('hit').onpointercancel = () => { holding = false; $('hit').classList.remove('on'); };
-
-// Works on total rotation speed, so it does not matter how the phone is held.
-// A swing back sets a direction; turning the other way is the hit, scored just past its fastest point.
-function motion(e) {
-  const r = e.rotationRate; if (!r || r.alpha === null) return;
-  samples++;
-  const v = [r.alpha || 0, r.beta || 0, r.gamma || 0], s = Math.hypot(...v);
-  if (!holding || swipe) return;
-  peak = Math.max(peak, s);
-  if (!back) { if (s > 60) back = {v, s}; return; }
-  const along = (v[0] * back.v[0] + v[1] * back.v[1] + v[2] * back.v[2]) / back.s;
-  if (along > 0 && !fwd) { if (s > back.s) back = {v, s}; return; }
-  if (along < -60) fwd = Math.max(fwd, s);
-  if (fwd >= MIN && s < fwd * .75) { holding = false; hit(fwd); }
-}
-const hit = dps => shoot(Math.min(1, .08 + .92 * Math.max(0, dps - MIN) / (FULL - MIN)), dps);
-function shoot(power, dps) {
-  if (!send({t: 'aim', a: aim})) return;
-  send({t: 'swing', power, dps});
-  msg(`${Math.round(power * 100)}% power` + (dps ? ` (${Math.round(dps)}°/s)` : ''));
-  thwack(power); if (navigator.vibrate) navigator.vibrate(40);
-}
-function thwack(power) {
-  if (!audio) return;
-  audio.resume();
-  const n = audio.sampleRate * .12 | 0, buf = audio.createBuffer(1, n, audio.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / n * 9);
-  const src = audio.createBufferSource(), vol = audio.createGain();
-  src.buffer = buf; vol.gain.value = .3 + power * .7; src.connect(vol).connect(audio.destination); src.start();
-}
-const info = () => $('info').textContent = `Delay ${ms ?? '?'} ms · motion sensor ${samples ? 'on' : 'off'}`;
-</script>
+<script src="phone.js"></script>
 </body>
 </html>
