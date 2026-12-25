@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Golf Brawl</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;height:100vh;overflow:hidden;background:#0f2b3d;color:#fff;font-family:system-ui,sans-serif;display:flex}
+#stage{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;padding:16px}
+canvas{max-width:100%;max-height:100%;border-radius:18px;background:#e8f4f8}
+aside{width:290px;padding:20px 20px 20px 4px;display:flex;flex-direction:column;gap:12px}
+h1{margin:0;font-size:34px}
+#qr{background:#fff;border-radius:14px;padding:12px;min-height:200px}
+#qr svg{display:block;width:100%;height:auto}
+#code{font-size:30px;font-weight:800;letter-spacing:5px}
+#status,#last{font-size:17px;line-height:1.4}
+#last{background:#ffffff18;border-radius:12px;padding:12px}
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="c" width="1600" height="900"></canvas></div>
+<aside>
+  <h1>Golf Brawl</h1>
+  <div>Scan to turn your phone into a club</div>
+  <div id="qr"></div>
+  <div id="code"></div>
+  <div id="status">Starting…</div>
+  <div id="last">No swings yet</div>
+</aside>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js" integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k" crossorigin="anonymous"></script>
+<script>
+const $ = id => document.getElementById(id);
+const W = 1600, H = 900, R = 18, CUP = {x: 1400, y: 450, r: 34};
+const WATER = {x: 850, y: 170, r: 130};
+const BOXES = [{x: 740, y: 400, w: 120, h: 120, c: '#d62f3f'}, {x: 1080, y: 610, w: 150, h: 110, c: '#1f8a55'}];
+const COLORS = ['#e4572e', '#2e6fe4', '#8e3fc9', '#e0a100', '#0f9d8a', '#d6338a', '#444444', '#7a4a1f'];
+const players = new Map();
+let banner = '', bannerUntil = 0;
+
+const num = (v, lo, hi) => Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : lo;
+const say = (t, ms = 2500) => { banner = t; bannerUntil = performance.now() + ms; };
+const send = (p, m) => { if (p.conn.open) p.conn.send(m); };
+
+/* ---------- connection ---------- */
+let peer, room;
+function open(fresh) {
+  try { room = fresh ? null : sessionStorage.getItem('room'); } catch { room = null; }
+  if (!room) {
+    const abc = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+    room = Array.from(crypto.getRandomValues(new Uint8Array(6)), b => abc[b % abc.length]).join('');
+  }
+  try { sessionStorage.setItem('room', room); } catch {}
+  peer = new Peer('golfbrawl-' + room);
+  peer.on('open', () => {
+    const url = new URL('play.html?r=' + room, location.href).href;
+    const q = qrcode(0, 'M'); q.addData(url); q.make();
+    $('qr').innerHTML = q.createSvgTag({scalable: true, margin: 0});
+    $('code').textContent = room;
+    showStatus();
+  });
+  peer.on('connection', join);
+  peer.on('disconnected', () => { if (!peer.destroyed) setTimeout(() => { if (peer.disconnected && !peer.destroyed) peer.reconnect(); }, 1500); });
+  peer.on('error', e => {
+    if (e.type === 'unavailable-id') { peer.destroy(); open(true); }
+    else $('status').textContent = 'Connection problem: ' + e.type;
+  });
+}
+function showStatus() {
+  $('status').textContent = players.size ? [...players.values()].map(p => p.name).join(', ') + ' connected' : 'Waiting for a phone…';
+}
+function join(conn) {
+  conn.on('open', () => {
+    if (players.size >= 8) { conn.send({t: 'full'}); setTimeout(() => conn.close(), 500); return; }
+    const used = [...players.values()].map(p => p.color);
+    const p = {conn, name: 'Player', color: COLORS.find(c => !used.includes(c)), aim: 0, strokes: 0, vx: 0, vy: 0};
+    tee(p); players.set(conn.connectionId, p);
+    conn.send({t: 'hi', color: p.color}); showStatus();
+  });
+  conn.on('data', m => {
+    const p = players.get(conn.connectionId);
+    if (!p || !m || typeof m !== 'object') return;
+    if (m.t === 'name') { p.name = String(m.name || 'Player').slice(0, 12); showStatus(); say(p.name + ' joined!'); }
+    if (m.t === 'ping') send(p, {t: 'pong', at: m.at});
+    if (m.t === 'aim') p.aim = num(m.a, -Math.PI * 2, Math.PI * 2);
+    if (m.t === 'swing') {
+      if (moving(p) || p.done) { send(p, {t: 'wait'}); return; }
+      const power = num(m.power, 0.05, 1);
+      p.lastX = p.x; p.lastY = p.y;
+      p.vx = Math.cos(p.aim) * power * 1500; p.vy = Math.sin(p.aim) * power * 1500;
+      p.strokes++;
+      $('last').textContent = `${p.name}: ${Math.round(power * 100)}% power` + (m.dps ? `, ${Math.round(num(m.dps, 0, 9999))}°/s` : ' (swipe)');
+      send(p, {t: 'hit'});
+    }
+  });
+  const gone = () => { if (players.delete(conn.connectionId)) showStatus(); };
+  conn.on('close', gone); conn.on('error', gone);
+}
+
+/* ---------- game ---------- */
+const moving = p => Math.hypot(p.vx, p.vy) > 0;
+function tee(p) {
+  p.x = 170; p.y = 450; p.vx = p.vy = 0; p.strokes = 0; p.done = false;
+  for (let i = 0; i < 8 && [...players.values()].some(o => o !== p && Math.hypot(o.x - p.x, o.y - p.y) < R * 2.5); i++)
+    p.y = 450 + (i % 2 ? -1 : 1) * Math.ceil((i + 1) / 2) * 60;
+}
+function step(dt) {
+  const all = [...players.values()].filter(p => !p.done);
+  for (const p of all) {
+    if (!moving(p)) continue;
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    let s = Math.hypot(p.vx, p.vy);
+    const n = Math.max(0, s - (180 + s * 0.65) * dt), k = n < 8 ? 0 : n / s;
+    p.vx *= k; p.vy *= k; s = n;
+    if (p.x < R) { p.x = R; p.vx = Math.abs(p.vx) * .8; }
+    if (p.x > W - R) { p.x = W - R; p.vx = -Math.abs(p.vx) * .8; }
+    if (p.y < R) { p.y = R; p.vy = Math.abs(p.vy) * .8; }
+    if (p.y > H - R) { p.y = H - R; p.vy = -Math.abs(p.vy) * .8; }
+    for (const b of BOXES) {
+      const nx = num(p.x, b.x, b.x + b.w), ny = num(p.y, b.y, b.y + b.h);
+      const dx = p.x - nx, dy = p.y - ny, d = Math.hypot(dx, dy);
+      if (d > 0 && d < R) {
+        const ux = dx / d, uy = dy / d, v = p.vx * ux + p.vy * uy;
+        p.x = nx + ux * R; p.y = ny + uy * R;
+        if (v < 0) { p.vx -= 1.8 * v * ux; p.vy -= 1.8 * v * uy; }
+      }
+    }
+    if (Math.hypot(p.x - WATER.x, p.y - WATER.y) < WATER.r) {
+      p.x = p.lastX ?? 170; p.y = p.lastY ?? 450; p.vx = p.vy = 0; say('Splash!');
+    }
+    if (Math.hypot(p.x - CUP.x, p.y - CUP.y) < CUP.r && s < 750) {
+      p.done = true; p.vx = p.vy = 0;
+      say(`${p.name} is in! ${p.strokes} ${p.strokes === 1 ? 'stroke' : 'strokes'}`, 3500);
+      send(p, {t: 'in', strokes: p.strokes});
+      setTimeout(() => { tee(p); send(p, {t: 'tee'}); }, 3500);
+    }
+  }
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+    const a = all[i], b = all[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+    if (!d || d >= R * 2) continue;
+    const ux = dx / d, uy = dy / d, gap = (R * 2 - d) / 2;
+    a.x -= ux * gap; a.y -= uy * gap; b.x += ux * gap; b.y += uy * gap;
+    const v = (a.vx - b.vx) * ux + (a.vy - b.vy) * uy;
+    if (v > 0) {
+      if (!moving(a)) { a.lastX = a.x; a.lastY = a.y; }
+      if (!moving(b)) { b.lastX = b.x; b.lastY = b.y; }
+      a.vx -= v * ux; a.vy -= v * uy; b.vx += v * ux; b.vy += v * uy;
+    }
+  }
+}
+const g = $('c').getContext('2d');
+const disc = (x, y, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+function draw(now) {
+  g.fillStyle = '#e8f4f8'; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#bfe3cb'; g.beginPath(); g.roundRect(60, 60, W - 120, H - 120, 60); g.fill();
+  disc(WATER.x, WATER.y, WATER.r, '#5fb4e0');
+  disc(CUP.x, CUP.y, CUP.r, '#17313f');
+  g.fillStyle = '#17313f'; g.fillRect(CUP.x - 3, CUP.y - 150, 6, 150);
+  g.fillStyle = '#d62f3f'; g.beginPath(); g.moveTo(CUP.x + 3, CUP.y - 150); g.lineTo(CUP.x + 80, CUP.y - 122); g.lineTo(CUP.x + 3, CUP.y - 95); g.fill();
+  for (const b of BOXES) {
+    g.fillStyle = b.c; g.fillRect(b.x, b.y, b.w, b.h);
+    g.fillStyle = '#ffe9a8'; g.fillRect(b.x + b.w / 2 - 9, b.y, 18, b.h); g.fillRect(b.x, b.y + b.h / 2 - 9, b.w, 18);
+  }
+  g.textAlign = 'center';
+  for (const p of players.values()) {
+    if (p.done) continue;
+    if (!moving(p)) {
+      g.strokeStyle = p.color; g.lineWidth = 6; g.setLineDash([14, 12]); g.beginPath();
+      g.moveTo(p.x + Math.cos(p.aim) * 30, p.y + Math.sin(p.aim) * 30);
+      g.lineTo(p.x + Math.cos(p.aim) * 190, p.y + Math.sin(p.aim) * 190); g.stroke(); g.setLineDash([]);
+    }
+    disc(p.x, p.y, R, p.color); disc(p.x - 5, p.y - 6, 5, '#ffffffaa');
+    g.fillStyle = '#17313f'; g.font = '700 24px system-ui'; g.fillText(p.name, p.x, p.y - 30);
+  }
+  if (now < bannerUntil) {
+    g.font = '800 72px system-ui'; const w = g.measureText(banner).width + 80;
+    g.fillStyle = '#0f2b3de0'; g.beginPath(); g.roundRect(W / 2 - w / 2, 690, w, 120, 30); g.fill();
+    g.fillStyle = '#fff'; g.fillText(banner, W / 2, 775);
+  }
+}
+let prev = performance.now(), acc = 0;
+function frame(now) {
+  acc += Math.min(.1, (now - prev) / 1000); prev = now;
+  while (acc >= 1 / 240) { step(1 / 240); acc -= 1 / 240; }
+  draw(now); requestAnimationFrame(frame);
+}
+if (window.Peer && window.qrcode) open(false); else $('status').textContent = 'Could not load the game libraries. Check the internet and refresh.';
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
