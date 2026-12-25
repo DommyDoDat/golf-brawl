@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Golf Brawl club</title>
-<link rel="stylesheet" href="phone.css">
+<link rel="stylesheet" href="phone.css?v=3">
 </head>
 <body>
 <main id="join">
@@ -16,9 +16,11 @@
 </main>
 <main id="play" hidden>
   <div id="msg" role="status">Connecting…</div>
-  <button id="next" hidden></button>
+  <button id="next" hidden>Next hole</button>
+  <div id="lengths" hidden><button data-holes="3">3 holes</button><button data-holes="6">6 holes</button><button data-holes="9">9 holes</button></div>
   <div id="turn" hidden>
     <div id="aim">Drag left or right to aim</div>
+    <div id="items"></div>
     <button id="club"></button>
     <button id="hit"></button>
     <button id="mode"></button>
@@ -26,6 +28,6 @@
   <div id="info"></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous"></script>
-<script src="phone.js"></script>
+<script src="phone.js?v=3"></script>
 </body>
 </html>

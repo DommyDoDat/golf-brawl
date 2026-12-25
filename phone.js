@@ -37,7 +37,7 @@ function connect() {
 }
 let tries = 0;
 function again(text) {
-  tries++; $('turn').hidden = $('next').hidden = true;
+  tries++; $('turn').hidden = $('next').hidden = $('lengths').hidden = true;
   msg(text || (tries > 3 ? 'Can’t reach the TV. The Wi-Fi may block it: put the laptop and phone on one hotspot.' : 'Reconnecting…'));
   clearTimeout(retry); retry = setTimeout(connect, 2500);
 }
@@ -52,14 +52,21 @@ function receive(m) {
   if (m.t === 'buzz') buzz([60, 60, 120]);
   if (m.t === 'state') {
     const mine = m.you && !state.you; state = m; $('turn').hidden = !m.you;
-    $('next').hidden = !['lobby', 'card', 'end'].includes(m.phase); $('next').textContent = {lobby: 'Start game', card: 'Next hole', end: 'Play again'}[m.phase] || '';
+    $('next').hidden = m.phase !== 'card'; $('lengths').hidden = m.phase !== 'lobby' && m.phase !== 'end'; items(m);
     $('club').textContent = `${m.club} (tap to change)`;
-    msg(m.phase === 'lobby' ? 'You’re in! Start when everyone has joined.' : m.phase === 'card' ? 'Check the scorecard on the TV.' : m.phase === 'end' ? 'That’s the game!'
+    msg(m.phase === 'lobby' ? 'You’re in! When everyone has joined, pick how many holes to play.' : m.phase === 'card' ? 'Check the scorecard on the TV.' : m.phase === 'end' ? 'That’s the game! Play again?'
       : m.you ? `Your turn! ${m.dist} m to go. Aim for ${Math.min(125, Math.max(5, Math.round(m.target * 100)))}% power.` : m.phase === 'ball' && m.mine ? $('msg').textContent : m.who ? `Watch the TV: ${m.who} is up.` : 'Get ready…');
     if (mine) { reset(); holding = false; $('hit').classList.remove('on'); buzz([80, 50, 80]); }
   }
 }
 $('next').onclick = () => send({t: 'go'});
+for (const b of document.querySelectorAll('[data-holes]')) b.onclick = () => send({t: 'go', holes: +b.dataset.holes});
+function items(m) { // power-ups: tap to use, tap again to put away
+  $('items').replaceChildren(...(m.items || []).map(it => {
+    const b = document.createElement('button'), s = document.createElement('small'); b.textContent = `${it.icon} ${it.name}`; s.textContent = m.armed === it.k ? 'Ready! Now swing.' : it.tip;
+    b.append(s); b.className = m.armed === it.k ? 'on' : ''; b.onclick = () => send({t: 'item', k: it.k}); return b;
+  }));
+}
 const buzz = p => { if (navigator.vibrate) navigator.vibrate(p); };
 
 /* ---------- aiming ---------- */

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Golf Brawl</title>
-<link rel="stylesheet" href="tv.css">
+<link rel="stylesheet" href="tv.css?v=3">
 </head>
 <body>
 <canvas id="view"></canvas>
@@ -18,14 +18,14 @@
 <div id="banner" role="status"></div>
 <div id="lobby" class="overlay">
   <div class="panel">
-    <div><h1>Golf Brawl</h1><p>Scan to turn your phone into a club.</p><ul id="joined"></ul><button id="start" disabled>Waiting for players</button><p id="status">Starting…</p></div>
+    <div><h1>Golf Brawl</h1><p>Scan to turn your phone into a club.</p><ul id="joined"></ul><p id="waiting">Waiting for players…</p><div id="start" class="row" hidden><button data-holes="3">3 holes</button><button data-holes="6">6 holes</button><button data-holes="9">9 holes</button></div><p id="status">Starting…</p></div>
     <div><div id="qr"></div><p id="code"></p></div>
   </div>
 </div>
-<div id="card" class="overlay" hidden><div class="panel"><div><h2 id="cardTitle"></h2><table id="scores"></table><button id="next"></button></div></div></div>
+<div id="card" class="overlay" hidden><div class="panel"><div><h2 id="cardTitle"></h2><table id="scores"></table><button id="next">Next hole</button><div id="again" class="row" hidden><b>Play again</b><button data-holes="3">3 holes</button><button data-holes="6">6 holes</button><button data-holes="9">9 holes</button></div></div></div></div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js" integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.159.0/build/three.min.js" integrity="sha384-Lwojr+0fOVR25P8bdL6E0T2dv0q0ZT4Yy2Ia1dGOz6b5jLSzWZkdqlw0cKTQYKzT" crossorigin="anonymous"></script>
-<script src="game.js"></script>
+<script src="game.js?v=3"></script>
 </body>
 </html>
